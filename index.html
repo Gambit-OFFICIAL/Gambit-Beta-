@@ -546,7 +546,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
       <div class="stats" id="pfStats"></div>
       <div id="pfSpark"></div>
     </div>
-    <p class="note tight" id="pfRule">Empiezas en 250 ELO. Gana contra los bots para sumar puntos según su tabla de recompensa. En Dos jugadores no cambia tu ELO.</p>
+    <p class="note tight" id="pfRule">Empiezas en 800 ELO. Gana contra los bots para sumar puntos según su tabla de recompensa. En Dos jugadores no cambia tu ELO.</p>
     <p class="note tight" id="pfSync"></p>
     <div class="actions">
       <button type="button" class="btn primary big" id="pfDone">Listo</button>
@@ -1231,7 +1231,7 @@ function EngineFactory() {
   function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { /* ignore */ } }
 
   /* ---------- perfil y progreso de desbloqueo ---------- */
-  const PROFILE_KEY = 'gambito-perfil-v2', START_ELO = 250;
+  const PROFILE_KEY = 'gambito-perfil-v2', START_ELO = 800;
   const AVATARS = [['board', 'Tablero', 210], ['pawn', 'Peón', 28], ['bishop', 'Alfil', 275], ['knight', 'Caballo', 150], ['rook', 'Torre', 8], ['queen', 'Dama', 330], ['king', 'Rey', 42], ['ratings', 'Valoraciones', 185]];
   const AV_GLYPH = { pawn: 1, knight: 2, bishop: 3, rook: 4, queen: 5, king: 6 };
   const COUNTRIES = [['AR', 'Argentina'], ['BO', 'Bolivia'], ['BR', 'Brasil'], ['CA', 'Canadá'], ['CL', 'Chile'], ['CO', 'Colombia'], ['CR', 'Costa Rica'], ['CU', 'Cuba'],
@@ -1310,65 +1310,85 @@ function EngineFactory() {
     saveCfg();
   }
 
-const firebaseConfig = {
-    apiKey: "AIzaSyBdWpp87sCfg9Ex1kTUhMWK5KV6k-oju-Q",
-    authDomain: "gambit-chess-73c60.firebaseapp.com",
-    projectId: "gambit-chess-73c60",
-    storageBucket: "gambit-chess-73c60.firebasestorage.app",
-    messagingSenderId: "346397428600",
-    appId: "1:346397428600:web:bd13cfe0e5fd3d55ad968d",
-    measurementId: "G-5332PG7SMZ"
-  };
-
+  /* ---------- Firebase Setup (Auth + Firestore) ---------- */
   let fbApp = null, fbAuth = null, fbDb = null, fbUser = null, fbAppId = 'gambito-ajedrez';
   let fbReady = false;
-
   async function initFirebase() {
     try {
-      const [appMod, authMod, fsMod] = await Promise.all([
-        import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
-        import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
-        import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
-      ]);
-
-      Object.assign(window, {
-        doc: fsMod.doc,
-        setDoc: fsMod.setDoc,
-        getDoc: fsMod.getDoc,
-        updateDoc: fsMod.updateDoc,
-        deleteDoc: fsMod.deleteDoc,
-        collection: fsMod.collection,
-        getDocs: fsMod.getDocs,
-        onSnapshot: fsMod.onSnapshot
-      });
-
-      const cfg = (typeof __firebase_config !== 'undefined' && __firebase_config)
-        ? JSON.parse(__firebase_config)
-        : firebaseConfig;
-
-      fbAppId = (typeof __app_id !== 'undefined' && __app_id)
-        ? __app_id
-        : 'gambito-ajedrez';
-
-      fbApp = appMod.initializeApp(cfg);
-      fbAuth = authMod.getAuth(fbApp);
-      fbDb = fsMod.getFirestore(fbApp);
-
+      if (typeof __firebase_config === 'undefined') return;
+      const firebaseConfig = JSON.parse(__firebase_config);
+      fbAppId = typeof __app_id !== 'undefined' ? __app_id : 'gambito-ajedrez';
+      fbApp = initializeApp(firebaseConfig);
+      fbAuth = getAuth(fbApp);
+      fbDb = getFirestore(fbApp);
       if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-        await authMod.signInWithCustomToken(fbAuth, __initial_auth_token);
+        await signInWithCustomToken(fbAuth, __initial_auth_token);
       } else {
-        await authMod.signInAnonymously(fbAuth);
+        await signInAnonymously(fbAuth);
       }
-
       fbUser = fbAuth.currentUser;
       fbReady = !!fbUser;
-      if (fbReady && typeof syncCloudProfile === 'function') {
+      if (fbReady) {
         syncCloudProfile();
       }
     } catch (err) {
-      console.error('Error al inicializar Firebase:', err);
       fbReady = false;
     }
+  }
+
+  const sync = { ref: null, state: 'local', pushed: 0, timer: 0 };
+  function syncCloudProfile() {
+    if (!fbReady || !fbUser || !fbDb) return;
+    sync.ref = doc(fbDb, 'artifacts', fbAppId, 'users', fbUser.uid, 'profile', 'data');
+    sync.state = 'cloud';
+    renderSync();
+    onSnapshot(sync.ref, (snap) => {
+      if (snap.exists()) {
+        const rp = cleanProfile(snap.data());
+        if (rp.ts > P.ts) {
+          P = rp;
+          try { localStorage.setItem(PROFILE_KEY, JSON.stringify(P)); } catch (e) { /* ignore */ }
+          refreshProfileUi(true);
+          syncMenu();
+        } else if (P.made && P.ts > rp.ts) {
+          pushRemote();
+        }
+      } else if (P.made) {
+        pushRemote();
+      }
+    }, () => {
+      sync.state = 'offline';
+      renderSync();
+    });
+  }
+
+  function pushRemote() {
+    if (!sync.ref || sync.state !== 'cloud' || !fbUser) return;
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(() => {
+      if (sync.pushed === P.ts) return;
+      sync.pushed = P.ts;
+      setDoc(sync.ref, JSON.parse(JSON.stringify(P))).catch(() => {
+        sync.pushed = 0;
+        sync.state = 'offline';
+        renderSync();
+      });
+    }, 500);
+  }
+
+  function saveProfile() {
+    P.ts = Date.now(); P.made = true;
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(P)); } catch (e) { /* ignore */ }
+    pushRemote();
+  }
+
+  function renderSync() {
+    const t = {
+      local: 'Tu perfil y progreso se guardan en este navegador.',
+      cloud: 'Sincronizado en la nube con tu sesión.',
+      offline: 'Modo local activo (sin conexión a la nube).'
+    };
+    $('pfSync').textContent = t[sync.state];
   }
 
   /* ---------- game state ---------- */
