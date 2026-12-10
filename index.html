@@ -1231,7 +1231,7 @@ function EngineFactory() {
   function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { /* ignore */ } }
 
   /* ---------- perfil y progreso de desbloqueo ---------- */
-  const PROFILE_KEY = 'gambito-perfil-v2', START_ELO = 800;
+  const PROFILE_KEY = 'gambito-perfil-v2', START_ELO = 250;
   const AVATARS = [['board', 'Tablero', 210], ['pawn', 'Peón', 28], ['bishop', 'Alfil', 275], ['knight', 'Caballo', 150], ['rook', 'Torre', 8], ['queen', 'Dama', 330], ['king', 'Rey', 42], ['ratings', 'Valoraciones', 185]];
   const AV_GLYPH = { pawn: 1, knight: 2, bishop: 3, rook: 4, queen: 5, king: 6 };
   const COUNTRIES = [['AR', 'Argentina'], ['BO', 'Bolivia'], ['BR', 'Brasil'], ['CA', 'Canadá'], ['CL', 'Chile'], ['CO', 'Colombia'], ['CR', 'Costa Rica'], ['CU', 'Cuba'],
