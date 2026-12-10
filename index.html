@@ -1310,86 +1310,114 @@ function EngineFactory() {
     saveCfg();
   }
 
-  /* ---------- Firebase Setup (Auth + Firestore) ---------- */
-  let fbApp = null, fbAuth = null, fbDb = null, fbUser = null, fbAppId = 'gambito-ajedrez';
-  let fbReady = false;
-  async function initFirebase() {
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+  import {
+    getAuth,
+    signInAnonymously,
+    signInWithCustomToken,
+    onAuthStateChanged
+  } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+  import {
+    getFirestore,
+    doc,
+    setDoc,
+    getDoc,
+    updateDoc,
+    deleteDoc,
+    collection,
+    getDocs,
+    onSnapshot
+  } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBdWpp87sCfg9Ex1kTUhMWK5KV6k-oju-Q",
+    authDomain: "gambit-chess-73c60.firebaseapp.com",
+    projectId: "gambit-chess-73c60",
+    storageBucket: "gambit-chess-73c60.firebasestorage.app",
+    messagingSenderId: "346397428600",
+    appId: "1:346397428600:web:bd13cfe0e5fd3d55ad968d",
+    measurementId: "G-5332PG7SMZ"
+  };
+
+  Object.assign(window, {
+    initializeApp,
+    getAuth,
+    signInAnonymously,
+    signInWithCustomToken,
+    getFirestore,
+    doc,
+    setDoc,
+    getDoc,
+    updateDoc,
+    deleteDoc,
+    collection,
+    getDocs,
+    onSnapshot
+  });
+
+  window.fbAppId = 'gambito-ajedrez';
+
+  window.initFirebase = async function initFirebase() {
     try {
-      if (typeof __firebase_config === 'undefined') return;
-      const firebaseConfig = JSON.parse(__firebase_config);
-      fbAppId = typeof __app_id !== 'undefined' ? __app_id : 'gambito-ajedrez';
-      fbApp = initializeApp(firebaseConfig);
-      fbAuth = getAuth(fbApp);
-      fbDb = getFirestore(fbApp);
+      const cfg = (typeof __firebase_config !== 'undefined' && __firebase_config)
+        ? JSON.parse(__firebase_config)
+        : firebaseConfig;
+
+      window.fbAppId = (typeof __app_id !== 'undefined' && __app_id)
+        ? __app_id
+        : 'gambito-ajedrez';
+
+      window.fbApp = initializeApp(cfg);
+      window.fbAuth = getAuth(window.fbApp);
+      window.fbDb = getFirestore(window.fbApp);
+
       if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-        await signInWithCustomToken(fbAuth, __initial_auth_token);
+        await signInWithCustomToken(window.fbAuth, __initial_auth_token);
       } else {
-        await signInAnonymously(fbAuth);
+        await signInAnonymously(window.fbAuth);
       }
-      fbUser = fbAuth.currentUser;
-      fbReady = !!fbUser;
-      if (fbReady) {
-        syncCloudProfile();
+
+      await new Promise((resolve) => {
+        if (window.fbAuth.currentUser) {
+          window.fbUser = window.fbAuth.currentUser;
+          resolve();
+          return;
+        }
+        const unsub = onAuthStateChanged(window.fbAuth, (user) => {
+          if (user) {
+            window.fbUser = user;
+            unsub();
+            resolve();
+          }
+        });
+      });
+
+      window.fbReady = !!window.fbUser;
+      if (window.fbReady && typeof window.syncCloudProfile === 'function') {
+        window.syncCloudProfile();
       }
     } catch (err) {
-      fbReady = false;
+      console.error('Error al inicializar Firebase:', err);
+      window.fbReady = false;
     }
-  }
+  };
 
-  const sync = { ref: null, state: 'local', pushed: 0, timer: 0 };
-  function syncCloudProfile() {
-    if (!fbReady || !fbUser || !fbDb) return;
-    sync.ref = doc(fbDb, 'artifacts', fbAppId, 'users', fbUser.uid, 'profile', 'data');
-    sync.state = 'cloud';
-    renderSync();
-    onSnapshot(sync.ref, (snap) => {
-      if (snap.exists()) {
-        const rp = cleanProfile(snap.data());
-        if (rp.ts > P.ts) {
-          P = rp;
-          try { localStorage.setItem(PROFILE_KEY, JSON.stringify(P)); } catch (e) { /* ignore */ }
-          refreshProfileUi(true);
-          syncMenu();
-        } else if (P.made && P.ts > rp.ts) {
-          pushRemote();
-        }
-      } else if (P.made) {
-        pushRemote();
-      }
-    }, () => {
-      sync.state = 'offline';
-      renderSync();
-    });
-  }
+  window.initFirebase();
+</script>
+```[cite: 2, 7]
 
-  function pushRemote() {
-    if (!sync.ref || sync.state !== 'cloud' || !fbUser) return;
-    clearTimeout(sync.timer);
-    sync.timer = setTimeout(() => {
-      if (sync.pushed === P.ts) return;
-      sync.pushed = P.ts;
-      setDoc(sync.ref, JSON.parse(JSON.stringify(P))).catch(() => {
-        sync.pushed = 0;
-        sync.state = 'offline';
-        renderSync();
-      });
-    }, 500);
-  }
+### 2. Ajustes importantes en el resto de tu archivo
+* **Evita declarar dos veces `let fbApp`, `let fbDb`, `let fbUser`, `let fbReady`, `let fbAppId`:** Si el código del juego está en un `<script>` normal (no `type="module"`), y ya tienes `let fbReady = false;` en ese script normal, cambiar las referencias en el bloque de arriba a `window.fbReady`, `window.fbDb`, `window.fbUser`, `window.fbAppId` y `window.fbApp` evita conflictos y asegura que el script normal vea el mismo valor cuando cambie a `true`[cite: 7].
+* **Asegúrate de que `syncCloudProfile` también sea accesible:** Si tu juego está en un `<script>` normal, agrega `window.syncCloudProfile = syncCloudProfile;` justo debajo de `function syncCloudProfile()` para que el módulo pueda llamarla al terminar el inicio de sesión.
+* **Mantén el mismo `fbAppId` en ambos jugadores:** En tu código actual empieza en `'gambito-ajedrez'`[cite: 7]. Mientras ambos jugadores entren al mismo enlace y usen `'gambito-ajedrez'`, las rutas `artifacts/gambito-ajedrez/public/data/rooms` y `matchmaking` coincidirán sin problema.
 
-  function saveProfile() {
-    P.ts = Date.now(); P.made = true;
-    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(P)); } catch (e) { /* ignore */ }
-    pushRemote();
-  }
+### 3. Guardar, subir a GitHub Pages y comprobar
+* Guarda el cambio en `index.html` con **Commit changes...** y espera 1 o 2 minutos a que actualice **GitHub Pages**.
+* Abre la página con `Ctrl + Shift + R` (o `Cmd + Shift + R` en Mac) y presiona `F12` > **Console**.
+* Escribe `fbReady` y `fbUser?.uid` y presiona `Enter`: si todo conectó bien, verás `true` y un ID de usuario anónimo, y el mensaje de sincronización del perfil cambiará a `"Sincronizado en la nube con tu sesión."`.
 
-  function renderSync() {
-    const t = {
-      local: 'Tu perfil y progreso se guardan en este navegador.',
-      cloud: 'Sincronizado en la nube con tu sesión.',
-      offline: 'Modo local activo (sin conexión a la nube).'
-    };
-    $('pfSync').textContent = t[sync.state];
-  }
+¿Al guardar y recargar te aparece `fbReady` en `true` en la consola o marca algún error en rojo?
 
   /* ---------- game state ---------- */
   const S = {
