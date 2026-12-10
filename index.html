@@ -1320,7 +1320,8 @@ const firebaseConfig = {
     measurementId: "G-5332PG7SMZ"
   };
 
-  fbAppId = 'gambito-ajedrez';
+  let fbApp = null, fbAuth = null, fbDb = null, fbUser = null, fbAppId = 'gambito-ajedrez';
+  let fbReady = false;
 
   async function initFirebase() {
     try {
