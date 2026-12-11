@@ -155,9 +155,6 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   padding: 16px; border-radius: 14px; background: var(--surface);
   border: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px;
 }
-.online-tabs {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
-}
 .online-box {
   padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 12px;
@@ -379,7 +376,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
             <button type="button" class="stepbtn" id="eloMinus" aria-label="Nivel anterior">&minus;</button>
             <div class="elo-val">
               <output id="eloOut">250</output>
-              <span id="eloName">Principiante</span>
+              <span id="eloName">Novato</span>
             </div>
             <button type="button" class="stepbtn" id="eloPlus" aria-label="Nivel siguiente">+</button>
           </div>
@@ -546,7 +543,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
       <div class="stats" id="pfStats"></div>
       <div id="pfSpark"></div>
     </div>
-    <p class="note tight" id="pfRule">Empiezas en 800 ELO. Gana contra los bots para sumar puntos según su tabla de recompensa. En Dos jugadores no cambia tu ELO.</p>
+    <p class="note tight" id="pfRule">Empiezas en 250 ELO. Gana contra los bots para sumar puntos según su tabla de recompensa. En Dos jugadores no cambia tu ELO.</p>
     <p class="note tight" id="pfSync"></p>
     <div class="actions">
       <button type="button" class="btn primary big" id="pfDone">Listo</button>
@@ -624,6 +621,21 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, collection, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+// =========================================================================
+// CONFIGURACIÓN DE FIREBASE PARA GITHUB PAGES (github.io)
+// Crea un proyecto gratis en https://console.firebase.google.com/
+// Activa Authentication -> Anonymous y Firestore Database, luego pega aquí:
+// =========================================================================
+const FIREBASE_CONFIG = {
+  apiKey: "",
+  authDomain: "",
+  projectId: "",
+  storageBucket: "",
+  messagingSenderId: "",
+  appId: ""
+};
+const FIREBASE_APP_ID = "gambito-ajedrez-gh";
 
 function EngineFactory() {
   'use strict';
@@ -1230,8 +1242,8 @@ function EngineFactory() {
   cfg.vol = Math.max(0, Math.min(100, Math.round(+cfg.vol) || 0));
   function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { /* ignore */ } }
 
-  /* ---------- perfil y progreso de desbloqueo ---------- */
-  const PROFILE_KEY = 'gambito-perfil-v2', START_ELO = 800;
+  /* ---------- perfil y progreso de desbloqueo (INICIO EN 250 ELO) ---------- */
+  const PROFILE_KEY = 'gambito-perfil-v2', START_ELO = 250;
   const AVATARS = [['board', 'Tablero', 210], ['pawn', 'Peón', 28], ['bishop', 'Alfil', 275], ['knight', 'Caballo', 150], ['rook', 'Torre', 8], ['queen', 'Dama', 330], ['king', 'Rey', 42], ['ratings', 'Valoraciones', 185]];
   const AV_GLYPH = { pawn: 1, knight: 2, bishop: 3, rook: 4, queen: 5, king: 6 };
   const COUNTRIES = [['AR', 'Argentina'], ['BO', 'Bolivia'], ['BR', 'Brasil'], ['CA', 'Canadá'], ['CL', 'Chile'], ['CO', 'Colombia'], ['CR', 'Costa Rica'], ['CU', 'Cuba'],
@@ -1252,7 +1264,7 @@ function EngineFactory() {
       name: '', country: '', avatar: 'pawn', photo: '',
       elo: START_ELO, peak: START_ELO, g: 0, w: 0, d: 0, l: 0, h: [START_ELO],
       ts: 0, made: false,
-      botWins: {} // ej: { "250": { w: true, b: false } }
+      botWins: {}
     };
   }
   function num(x, lo, hi, def) { x = Math.round(+x); return isFinite(x) ? Math.max(lo, Math.min(hi, x)) : def; }
@@ -1292,7 +1304,7 @@ function EngineFactory() {
   }
   function isLevelUnlocked(elo) {
     const idx = BOT_LEVELS.indexOf(elo);
-    if (idx <= 0) return true; // 250 siempre desbloqueado
+    if (idx <= 0) return true;
     const prevElo = BOT_LEVELS[idx - 1];
     const prevWins = getLevelWins(prevElo);
     return prevWins.w && prevWins.b;
@@ -1310,29 +1322,63 @@ function EngineFactory() {
     saveCfg();
   }
 
-  /* ---------- Firebase Setup (Auth + Firestore) ---------- */
-  let fbApp = null, fbAuth = null, fbDb = null, fbUser = null, fbAppId = 'gambito-ajedrez';
-  let fbReady = false;
+  /* ---------- Firebase Setup (Compatible con GitHub Pages y entornos sandbox) ---------- */
+  let fbApp = null, fbAuth = null, fbDb = null, fbUser = null, fbAppId = FIREBASE_APP_ID;
+  let fbReady = false, fbConfigMissing = false;
+
+  function resolveFirebaseConfig() {
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      try {
+        const parsed = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+        if (parsed && parsed.apiKey) return parsed;
+      } catch (e) { /* ignore */ }
+    }
+    if (window.__FIREBASE_CONFIG__ && window.__FIREBASE_CONFIG__.apiKey) {
+      return window.__FIREBASE_CONFIG__;
+    }
+    if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId) {
+      return FIREBASE_CONFIG;
+    }
+    return null;
+  }
+
   async function initFirebase() {
+    const resolved = resolveFirebaseConfig();
+    if (!resolved) {
+      fbConfigMissing = true;
+      fbReady = false;
+      sync.state = 'local';
+      renderSync();
+      setOnlineMsg('Para jugar Online en github.io, pega tus credenciales de Firebase en FIREBASE_CONFIG dentro de index.html.', true);
+      return;
+    }
+
     try {
-      if (typeof __firebase_config === 'undefined') return;
-      const firebaseConfig = JSON.parse(__firebase_config);
-      fbAppId = typeof __app_id !== 'undefined' ? __app_id : 'gambito-ajedrez';
-      fbApp = initializeApp(firebaseConfig);
+      fbConfigMissing = false;
+      if (typeof __app_id !== 'undefined' && __app_id) fbAppId = String(__app_id);
+      fbApp = initializeApp(resolved);
       fbAuth = getAuth(fbApp);
       fbDb = getFirestore(fbApp);
+
       if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
         await signInWithCustomToken(fbAuth, __initial_auth_token);
       } else {
         await signInAnonymously(fbAuth);
       }
+
       fbUser = fbAuth.currentUser;
       fbReady = !!fbUser;
       if (fbReady) {
+        setOnlineMsg('Conectado al servidor Online.');
         syncCloudProfile();
+      } else {
+        setOnlineMsg('No se pudo iniciar sesión anónima en Firebase.', true);
       }
     } catch (err) {
       fbReady = false;
+      sync.state = 'offline';
+      renderSync();
+      setOnlineMsg('Error de conexión con Firebase: verifica que Authentication (Anónimo) y Firestore estén activos.', true);
     }
   }
 
@@ -1384,7 +1430,7 @@ function EngineFactory() {
 
   function renderSync() {
     const t = {
-      local: 'Tu perfil y progreso se guardan en este navegador.',
+      local: fbConfigMissing ? 'Modo local en github.io (configura Firebase para sincronizar y jugar Online).' : 'Tu perfil y progreso se guardan en este navegador.',
       cloud: 'Sincronizado en la nube con tu sesión.',
       offline: 'Modo local activo (sin conexión a la nube).'
     };
@@ -1399,7 +1445,6 @@ function EngineFactory() {
     flipped: false, thinking: false, hintBusy: false, over: null, promo: null,
     resignArmed: false, overTimer: 0, clockCfg: null, clock: null,
     rated: false, settled: false, eloInfo: null, unlockMsg: '',
-    // Online state
     onlineRoomId: null, onlineUnsub: null, opponentProfile: null, lastSyncedMoveCount: 0
   };
   const board = $('board');
@@ -1578,7 +1623,6 @@ function EngineFactory() {
     S.settled = true;
     S.unlockMsg = '';
 
-    // En modo Dos jugadores no se gana ni se pierde ELO
     if (S.mode === 'local') {
       S.eloInfo = null;
       return;
@@ -1597,7 +1641,6 @@ function EngineFactory() {
       if (isWin) {
         delta = rewards.win;
         P.w++;
-        // Registrar victoria para desbloqueo (Blancas o Negras)
         const lw = getLevelWins(S.elo);
         const wasUnlockedNext = (() => {
           const idx = BOT_LEVELS.indexOf(S.elo);
@@ -1641,7 +1684,6 @@ function EngineFactory() {
       saveProfile();
       refreshProfileUi();
     } else if (S.mode === 'online') {
-      // Online: variación equilibrada (+25 victoria, -20 derrota, 0 tablas)
       const from = P.elo;
       const delta = isWin ? 25 : isLoss ? -20 : 0;
       if (isWin) P.w++; else if (isLoss) P.l++; else P.d++;
@@ -1870,9 +1912,9 @@ function EngineFactory() {
         sub = 'Elo ' + P.elo;
         avHtml = avatarHTML(P, 28);
       } else {
-        const opp = S.opponentProfile || { name: 'Rival Online', elo: 800, avatar: 'knight' };
+        const opp = S.opponentProfile || { name: 'Rival Online', elo: START_ELO, avatar: 'knight' };
         name = opp.name ? esc(opp.name) : 'Rival Online';
-        sub = 'Elo ' + (opp.elo || 800) + (opp.country ? ' · ' + flag(opp.country) : '');
+        sub = 'Elo ' + (opp.elo || START_ELO) + (opp.country ? ' · ' + flag(opp.country) : '');
         avHtml = avatarHTML(opp, 28);
       }
     } else {
@@ -2010,7 +2052,6 @@ function EngineFactory() {
   function setLabel(btn, text) { btn.querySelector('span').textContent = text; }
 
   function renderTools() {
-    // 2. RESTRICCIÓN DEL BOTÓN PISTA: Solo disponible en nivel ELO 250 - 1000 contra el bot
     const aiBlackStart = S.mode === 'ai' && S.human === -1 && S.plies.length <= 1;
     $('btnUndo').disabled = S.mode === 'online' || !S.plies.length || aiBlackStart;
 
@@ -2064,911 +2105,4 @@ function EngineFactory() {
     try {
       if (S.over || S.mode === 'online') { localStorage.removeItem(SAVE_KEY); return; }
       let clk = null;
-      if (S.clockCfg) {
-        const c = S.clock;
-        let tw = c.time[1], tb = c.time[-1];
-        if (c.running) { const el = Date.now() - c.t0; if (S.pos.turn === 1) tw -= el; else tb -= el; }
-        clk = { base: S.clockCfg.base, inc: S.clockCfg.inc, label: S.clockCfg.label, times: [Math.max(1, tw), Math.max(1, tb)], snaps: S.plies.map((p) => p.t || null) };
-      }
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ mode: S.mode, elo: S.elo, human: S.human, autoFlip: S.autoFlip, flipped: S.flipped, rated: S.rated, moves: S.plies.map((p) => p.m), clock: clk }));
-    } catch (e) { /* ignore */ }
-  }
-  function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
-  function readSave() {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return null;
-      const d = JSON.parse(raw);
-      return d && Array.isArray(d.moves) && d.moves.length ? d : null;
-    } catch (e) { return null; }
-  }
-
-  function cleanupOnlineListener() {
-    if (S.onlineUnsub) {
-      try { S.onlineUnsub(); } catch (e) { /* ignore */ }
-      S.onlineUnsub = null;
-    }
-  }
-
-  function resetTransient() {
-    S.gameId++; cancelEngine();
-    S.thinking = false; S.hintBusy = false; S.selected = -1; S.targets = new Map(); S.hint = null;
-    S.promo = null; S.resignArmed = false; S.over = null; S.unlockMsg = '';
-    clearTimeout(S.overTimer); clearTimeout(resignTimer);
-    $('promo').hidden = true; $('over').hidden = true; $('leaveModal').hidden = true;
-  }
-  function showScreen(name) {
-    S.screen = name;
-    $('menu').hidden = name !== 'menu';
-    $('game').hidden = name !== 'game';
-    $('profile').hidden = name !== 'profile';
-    if (name === 'menu') { refreshMenu(); renderChip(); syncMenu(); }
-    window.scrollTo(0, 0);
-  }
-
-  function startGame() {
-    if (cfg.mode === 'ai' && !isLevelUnlocked(cfg.elo)) return;
-    cleanupOnlineListener();
-    resetTransient();
-    S.mode = cfg.mode; S.elo = cfg.elo;
-    S.rated = cfg.mode === 'ai'; S.settled = false; S.eloInfo = null;
-    S.autoFlip = cfg.autoFlip && cfg.mode === 'local';
-    S.human = cfg.color === 'black' ? -1 : (cfg.color === 'random' ? (Math.random() < 0.5 ? 1 : -1) : 1);
-    if (S.mode === 'local') S.human = 1;
-    S.pos = Engine.Pos.start(); S.plies = []; S.seen = new Map([[S.pos.key(), 1]]);
-    S.legal = S.pos.legalMoves(); S.last = null;
-    S.flipped = S.mode === 'ai' && S.human === -1;
-    if (cfg.cat !== 'none') {
-      const cp = CLOCKS[cfg.cat][cfg.preset];
-      S.clockCfg = { base: cp.min * 60000, inc: cp.inc * 1000, label: cp.label };
-      S.clock = { time: { '1': S.clockCfg.base, '-1': S.clockCfg.base }, running: false, t0: 0 };
-    } else { S.clockCfg = null; S.clock = null; }
-    clearSave(); showScreen('game'); render();
-    if (S.mode === 'ai' && S.pos.turn !== S.human) scheduleAI();
-  }
-
-  function continueGame() {
-    const d = readSave();
-    if (!d) return;
-    cleanupOnlineListener();
-    resetTransient();
-    try {
-      S.mode = d.mode === 'local' ? 'local' : 'ai';
-      S.elo = normalizeBotElo(d.elo);
-      S.human = d.human === -1 ? -1 : 1; S.autoFlip = !!d.autoFlip;
-      S.pos = Engine.Pos.start(); S.plies = []; S.seen = new Map([[S.pos.key(), 1]]);
-      for (let i = 0; i < d.moves.length; i++) {
-        const m = d.moves[i], legal = S.pos.legalMoves();
-        if (legal.indexOf(m) < 0) throw new Error('jugada inválida');
-        const san = Engine.san(S.pos, m, legal);
-        S.pos.make(m);
-        S.plies.push({ m, san, cap: S.pos.stack[S.pos.stack.length - 1].cap });
-        const key = S.pos.key(); S.seen.set(key, (S.seen.get(key) || 0) + 1);
-      }
-      if (d.clock && d.clock.base > 0) {
-        const tt = d.clock.times || [d.clock.base, d.clock.base];
-        S.clockCfg = { base: d.clock.base, inc: d.clock.inc || 0, label: d.clock.label || '' };
-        S.clock = { time: { '1': tt[0], '-1': tt[1] }, running: S.plies.length > 0, t0: Date.now() };
-        for (let j = 0; j < S.plies.length; j++) S.plies[j].t = (d.clock.snaps && d.clock.snaps[j]) || null;
-      } else { S.clockCfg = null; S.clock = null; }
-    } catch (e) { clearSave(); refreshMenu(); return; }
-    S.legal = S.pos.legalMoves();
-    const lp = S.plies[S.plies.length - 1];
-    S.last = { from: lp.m & 63, to: (lp.m >> 6) & 63 };
-    S.flipped = !!d.flipped; S.over = checkEnd();
-    S.rated = S.mode === 'ai'; S.settled = !!S.over; S.eloInfo = null;
-    if (S.over && S.clock) S.clock.running = false;
-    showScreen('game'); render();
-    if (S.over) { persist(); showOver(300); }
-    else if (S.mode === 'ai' && S.pos.turn !== S.human) scheduleAI();
-  }
-
-  function applyMove(m, fromRemote) {
-    const mover = S.pos.turn;
-    if (S.clockCfg) {
-      const c = S.clock, now = Date.now();
-      if (c.running) {
-        const el = now - c.t0;
-        if (!fromRemote && c.time[mover] - el <= 0) { flagFall(mover); return; }
-        c.time[mover] = Math.max(0, c.time[mover] + S.clockCfg.inc - el);
-      } else c.running = true;
-      c.t0 = now;
-    }
-    const san = Engine.san(S.pos, m, S.legal);
-    S.pos.make(m);
-    const cap = S.pos.stack[S.pos.stack.length - 1].cap;
-    S.plies.push({ m, san, cap, t: S.clock ? [S.clock.time[1], S.clock.time[-1]] : null });
-    S.last = { from: m & 63, to: (m >> 6) & 63 };
-    S.selected = -1; S.targets = new Map(); S.hint = null; S.fresh = true;
-    const key = S.pos.key(); S.seen.set(key, (S.seen.get(key) || 0) + 1);
-    S.legal = S.pos.legalMoves();
-    S.over = checkEnd();
-    if (S.over) settle();
-    if (S.mode === 'local' && S.autoFlip) S.flipped = S.pos.turn === -1;
-    if (S.over) { sfx.end(); showOver(650); }
-    else if (S.pos.inCheck()) sfx.check();
-    else if (cap) sfx.cap(); else sfx.move();
-    persist(); render();
-
-    if (S.mode === 'online' && !fromRemote) {
-      pushOnlineMove();
-    } else if (!S.over && S.mode === 'ai' && S.pos.turn !== S.human) {
-      scheduleAI();
-    }
-  }
-
-  function scheduleAI() {
-    S.thinking = true; renderStatus(); renderBars(); renderTools();
-    const t0 = Date.now(), cfgL = Engine.levelParams(S.elo), game = S.gameId;
-    let budget = cfgL.time, pause = 450;
-    if (S.clockCfg) {
-      const rem = remaining(S.pos.turn);
-      budget = Math.max(60, Math.min(cfgL.time, rem / 28 + S.clockCfg.inc * 0.7));
-      pause = Math.min(450, Math.max(0, rem / 100));
-    }
-    askEngine({ depth: cfgL.depth, time: budget, noise: cfgL.noise, rand: cfgL.rand }, (res) => {
-      const wait = Math.max(0, pause - (Date.now() - t0));
-      setTimeout(() => {
-        if (game !== S.gameId || !S.thinking) return;
-        S.thinking = false;
-        if (res) applyMove(res.move); else render();
-      }, wait);
-    });
-  }
-
-  function hint() {
-    if (S.over || S.thinking || S.hintBusy) return;
-    if (S.mode === 'online') return;
-    if (S.mode === 'ai' && (S.pos.turn !== S.human || S.elo > 1000)) return;
-    S.hintBusy = true; renderTools(); renderBars();
-    const game = S.gameId, n = S.plies.length;
-    askEngine({ depth: 5, time: 900, noise: 0 }, (res) => {
-      if (game !== S.gameId || n !== S.plies.length) return;
-      S.hintBusy = false;
-      if (res) { S.hint = { from: res.move & 63, to: (res.move >> 6) & 63 }; S.selected = -1; S.targets = new Map(); }
-      render();
-    });
-  }
-
-  function popPly() {
-    const key = S.pos.key(), c = (S.seen.get(key) || 1) - 1;
-    if (c > 0) S.seen.set(key, c); else S.seen.delete(key);
-    S.pos.unmake(); S.plies.pop();
-  }
-  function undo() {
-    if (S.mode === 'online' || !S.plies.length) return;
-    if (S.mode === 'ai' && S.human === -1 && S.plies.length <= 1) return;
-    resetTransient();
-    popPly();
-    if (S.mode === 'ai' && S.plies.length && S.pos.turn !== S.human) popPly();
-    if (S.clockCfg) {
-      const ck = S.clock;
-      if (!S.plies.length) { ck.time = { '1': S.clockCfg.base, '-1': S.clockCfg.base }; ck.running = false; }
-      else {
-        const snap = S.plies[S.plies.length - 1].t;
-        if (snap) ck.time = { '1': snap[0], '-1': snap[1] };
-        ck.running = true; ck.t0 = Date.now();
-      }
-    }
-    S.legal = S.pos.legalMoves();
-    const lp = S.plies[S.plies.length - 1];
-    S.last = lp ? { from: lp.m & 63, to: (lp.m >> 6) & 63 } : null;
-    if (S.mode === 'local' && S.autoFlip) S.flipped = S.pos.turn === -1;
-    persist(); render();
-    if (S.mode === 'ai' && S.pos.turn !== S.human) scheduleAI();
-  }
-
-  function showOver(delay) {
-    clearTimeout(S.overTimer);
-    const game = S.gameId;
-    S.overTimer = setTimeout(() => {
-      if (game !== S.gameId || !S.over) return;
-      const o = overText(S.over);
-      $('overTitle').textContent = o.t;
-      $('overText').textContent = o.s;
-
-      const uEl = $('overUnlock');
-      if (S.unlockMsg) {
-        uEl.textContent = S.unlockMsg;
-        uEl.hidden = false;
-      } else {
-        uEl.hidden = true;
-      }
-
-      const el = $('overElo');
-      if ((S.mode === 'ai' || S.mode === 'online') && S.eloInfo) {
-        const dl = S.eloInfo.delta;
-        el.textContent = 'Tu Elo: ' + S.eloInfo.to + ' (' + (dl > 0 ? '+' : dl < 0 ? '\u2212' : '\u00b1') + Math.abs(dl) + ')';
-        el.className = 'eloline ' + (dl > 0 ? 'up' : dl < 0 ? 'down' : '');
-        el.hidden = false;
-      } else if (S.mode === 'local') {
-        el.textContent = 'Modo Dos jugadores: sin cambios de ELO.';
-        el.className = 'eloline';
-        el.hidden = false;
-      } else el.hidden = true;
-
-      $('btnOverRematch').hidden = S.mode === 'online';
-      $('over').hidden = false;
-      ($('btnOverRematch').hidden ? $('btnOverMenu') : $('btnOverRematch')).focus();
-    }, delay);
-  }
-
-  function resign() {
-    if (S.over) { if (S.mode !== 'online') startGame(); return; }
-    if (!S.resignArmed) {
-      S.resignArmed = true; renderTools();
-      clearTimeout(resignTimer);
-      resignTimer = setTimeout(() => { S.resignArmed = false; renderTools(); }, 3000);
-      return;
-    }
-    const loser = (S.mode === 'ai' || S.mode === 'online') ? S.human : S.pos.turn;
-    const game = S.gameId;
-    cancelEngine(); S.thinking = false; S.hintBusy = false; S.resignArmed = false;
-    S.over = { type: 'resign', winner: -loser };
-    S.gameId = game + 1;
-    settle();
-    if (S.mode === 'online') pushOnlineEnd(S.over);
-    persist(); sfx.end(); render(); showOver(300);
-  }
-
-  function executeExitToMenu() {
-    if (S.clockCfg && S.clock.running && !S.over) {
-      const turn = S.pos.turn;
-      S.clock.time[turn] = Math.max(1, S.clock.time[turn] - (Date.now() - S.clock.t0));
-      S.clock.running = false; persist();
-    }
-    if (S.mode === 'online') {
-      if (!S.over && S.onlineRoomId) {
-        S.over = { type: 'resign', winner: -S.human };
-        settle(true);
-        pushOnlineEnd(S.over);
-      }
-      cleanupOnlineListener();
-      S.onlineRoomId = null;
-    }
-    cancelEngine(); S.thinking = false; S.hintBusy = false; S.gameId++; S.resignArmed = false;
-    $('promo').hidden = true; $('over').hidden = true; $('leaveModal').hidden = true; S.promo = null;
-    showScreen('menu');
-  }
-
-  function toMenu() {
-    // Penalización por Salir: si la partida contra el bot está en curso y ya hubo jugadas
-    if (S.mode === 'ai' && !S.over && S.plies.length > 0) {
-      const rewards = getBotEloRewards(S.elo);
-      $('leaveText').textContent = `La partida contra el Bot ${S.elo} está en curso. Si sales ahora contará como abandono y perderás ${Math.abs(rewards.loss)} ELO (quedarías en ${Math.max(100, P.elo + rewards.loss)} ELO).`;
-      $('leaveModal').hidden = false;
-      return;
-    }
-    if (S.mode === 'online' && !S.over) {
-      $('leaveText').textContent = 'La partida Online sigue activa. Si sales al menú abandonarás la sala y perderás 20 ELO.';
-      $('leaveModal').hidden = false;
-      return;
-    }
-    executeExitToMenu();
-  }
-
-  $('btnLeaveCancel').addEventListener('click', () => { $('leaveModal').hidden = true; });
-  $('btnLeaveConfirm').addEventListener('click', () => {
-    $('leaveModal').hidden = true;
-    if (S.mode === 'ai' && !S.over && S.plies.length > 0) {
-      S.over = { type: 'resign', winner: -S.human };
-      settle(true);
-      clearSave();
-    }
-    executeExitToMenu();
-  });
-
-  /* ---------- 4. LÓGICA ONLINE MULTIPLAYER (FIRESTORE) ---------- */
-  let onlineSubTab = 'create';
-  let activeLobbyRoomId = null;
-  let activeLobbyUnsub = null;
-  let searchingQueue = false;
-  let queueUnsub = null;
-
-  function setOnlineMsg(msg, isError) {
-    const el = $('onlineStatusMsg');
-    el.textContent = msg || '';
-    el.style.color = isError ? 'var(--danger)' : 'var(--accent)';
-  }
-
-  function genRoomCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
-    return code;
-  }
-
-  function myPublicProfile() {
-    return {
-      uid: fbUser ? fbUser.uid : 'anon-' + Math.random().toString(36).slice(2, 8),
-      name: P.name || 'Jugador',
-      elo: P.elo,
-      avatar: P.avatar || 'pawn',
-      country: P.country || ''
-    };
-  }
-
-  function cleanupLobbyListeners() {
-    if (activeLobbyUnsub) { try { activeLobbyUnsub(); } catch (e) { /* ignore */ } activeLobbyUnsub = null; }
-    if (queueUnsub) { try { queueUnsub(); } catch (e) { /* ignore */ } queueUnsub = null; }
-    searchingQueue = false;
-    $('onCreateIdle').hidden = false;
-    $('onCreateWaiting').hidden = true;
-    $('onSearchIdle').hidden = false;
-    $('onSearchWaiting').hidden = true;
-  }
-
-  $('onlineSubTabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    cleanupLobbyListeners();
-    setOnlineMsg('');
-    onlineSubTab = b.dataset.otab;
-    $('onlineSubTabs').querySelectorAll('button').forEach((btn) => btn.setAttribute('aria-checked', String(btn.dataset.otab === onlineSubTab)));
-    $('onBoxCreate').hidden = onlineSubTab !== 'create';
-    $('onBoxJoin').hidden = onlineSubTab !== 'join';
-    $('onBoxSearch').hidden = onlineSubTab !== 'search';
-  });
-
-  // Crear Sala
-  $('btnOnCreate').addEventListener('click', async () => {
-    if (!fbReady || !fbDb || !fbUser) {
-      setOnlineMsg('Conectando con el servidor online… intenta de nuevo en un segundo.', true);
-      return;
-    }
-    cleanupLobbyListeners();
-    const code = genRoomCode();
-    activeLobbyRoomId = code;
-    const hostColor = cfg.color === 'black' ? -1 : (cfg.color === 'random' ? (Math.random() < 0.5 ? 1 : -1) : 1);
-    const clockData = cfg.cat !== 'none' ? CLOCKS[cfg.cat][cfg.preset] : null;
-
-    const roomRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', code);
-    const roomPayload = {
-      code,
-      status: 'waiting',
-      createdAt: Date.now(),
-      host: myPublicProfile(),
-      hostColor,
-      guest: null,
-      clock: clockData,
-      moves: [],
-      over: null
-    };
-
-    try {
-      await setDoc(roomRef, roomPayload);
-      $('onRoomCode').textContent = code;
-      $('onCreateIdle').hidden = true;
-      $('onCreateWaiting').hidden = false;
-      setOnlineMsg('Sala creada. Esperando oponente…');
-
-      activeLobbyUnsub = onSnapshot(roomRef, (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data();
-        if (data.status === 'playing' && data.guest) {
-          cleanupLobbyListeners();
-          launchOnlineMatch(code, data, hostColor, data.guest);
-        }
-      }, () => {
-        setOnlineMsg('Error de conexión con la sala.', true);
-      });
-    } catch (err) {
-      setOnlineMsg('No se pudo crear la sala. Verifica tu conexión.', true);
-    }
-  });
-
-  $('btnOnCopy').addEventListener('click', () => {
-    const code = $('onRoomCode').textContent;
-    const tmp = document.createElement('input');
-    tmp.value = code;
-    document.body.appendChild(tmp);
-    tmp.select();
-    document.execCommand('copy');
-    tmp.remove();
-    setOnlineMsg('¡Código ' + code + ' copiado al portapapeles!');
-  });
-
-  $('btnOnCancelCreate').addEventListener('click', async () => {
-    const code = activeLobbyRoomId;
-    cleanupLobbyListeners();
-    setOnlineMsg('Sala cancelada.');
-    if (code && fbDb) {
-      try { await deleteDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', code)); } catch (e) { /* ignore */ }
-    }
-    activeLobbyRoomId = null;
-  });
-
-  // Unirse con código
-  $('btnOnJoin').addEventListener('click', async () => {
-    if (!fbReady || !fbDb || !fbUser) {
-      setOnlineMsg('Conectando con el servidor… intenta en un segundo.', true);
-      return;
-    }
-    const code = $('inpJoinCode').value.trim().toUpperCase();
-    if (code.length < 4) {
-      setOnlineMsg('Introduce un código válido de 6 caracteres.', true);
-      return;
-    }
-    setOnlineMsg('Buscando sala ' + code + '…');
-    try {
-      const roomRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', code);
-      const snap = await getDoc(roomRef);
-      if (!snap.exists()) {
-        setOnlineMsg('No existe ninguna sala con el código ' + code + '.', true);
-        return;
-      }
-      const data = snap.data();
-      if (data.status !== 'waiting' || data.guest) {
-        setOnlineMsg('Esa sala ya está llena o ha finalizado.', true);
-        return;
-      }
-      const guestProf = myPublicProfile();
-      const myColor = -(data.hostColor || 1);
-      await updateDoc(roomRef, {
-        status: 'playing',
-        guest: guestProf
-      });
-      setOnlineMsg('');
-      launchOnlineMatch(code, data, myColor, data.host);
-    } catch (err) {
-      setOnlineMsg('Error al unirse a la sala.', true);
-    }
-  });
-
-  // Buscar Rival (Matchmaking)
-  $('btnOnSearch').addEventListener('click', async () => {
-    if (!fbReady || !fbDb || !fbUser) {
-      setOnlineMsg('Conectando con el servidor… intenta en un segundo.', true);
-      return;
-    }
-    cleanupLobbyListeners();
-    searchingQueue = true;
-    $('onSearchIdle').hidden = true;
-    $('onSearchWaiting').hidden = false;
-    setOnlineMsg('Buscando jugadores en línea…');
-
-    try {
-      const queueCol = collection(fbDb, 'artifacts', fbAppId, 'public', 'data', 'matchmaking');
-      const snap = await getDocs(queueCol);
-      let matchedTicket = null;
-      const now = Date.now();
-
-      snap.forEach((docSnap) => {
-        if (matchedTicket) return;
-        const d = docSnap.data();
-        if (d.status === 'waiting' && docSnap.id !== fbUser.uid && (now - (d.createdAt || 0)) < 120000) {
-          matchedTicket = { id: docSnap.id, data: d };
-        }
-      });
-
-      if (matchedTicket) {
-        // Encontramos un oponente esperando: creamos sala y actualizamos su ticket
-        const code = genRoomCode();
-        const roomRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', code);
-        const me = myPublicProfile();
-        const clockData = cfg.cat !== 'none' ? CLOCKS[cfg.cat][cfg.preset] : null;
-        await setDoc(roomRef, {
-          code,
-          status: 'playing',
-          createdAt: Date.now(),
-          host: matchedTicket.data.player,
-          hostColor: 1,
-          guest: me,
-          clock: clockData,
-          moves: [],
-          over: null
-        });
-        await updateDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'matchmaking', matchedTicket.id), {
-          status: 'matched',
-          roomId: code,
-          opponent: me
-        });
-        cleanupLobbyListeners();
-        launchOnlineMatch(code, { clock: clockData, moves: [] }, -1, matchedTicket.data.player);
-      } else {
-        // Nos ponemos en cola a esperar
-        const myTicketRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'matchmaking', fbUser.uid);
-        await setDoc(myTicketRef, {
-          status: 'waiting',
-          createdAt: Date.now(),
-          player: myPublicProfile()
-        });
-
-        queueUnsub = onSnapshot(myTicketRef, async (ticketSnap) => {
-          if (!ticketSnap.exists() || !searchingQueue) return;
-          const tData = ticketSnap.data();
-          if (tData.status === 'matched' && tData.roomId) {
-            cleanupLobbyListeners();
-            try { await deleteDoc(myTicketRef); } catch (e) { /* ignore */ }
-            const rSnap = await getDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', tData.roomId));
-            const rData = rSnap.exists() ? rSnap.data() : { clock: null, moves: [] };
-            launchOnlineMatch(tData.roomId, rData, 1, tData.opponent);
-          }
-        });
-      }
-    } catch (err) {
-      cleanupLobbyListeners();
-      setOnlineMsg('No se pudo iniciar la búsqueda de rival.', true);
-    }
-  });
-
-  $('btnOnCancelSearch').addEventListener('click', async () => {
-    cleanupLobbyListeners();
-    setOnlineMsg('Búsqueda detenida.');
-    if (fbDb && fbUser) {
-      try { await deleteDoc(doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'matchmaking', fbUser.uid)); } catch (e) { /* ignore */ }
-    }
-  });
-
-  function launchOnlineMatch(roomId, roomData, myColor, opponentProf) {
-    cleanupOnlineListener();
-    resetTransient();
-    S.mode = 'online';
-    S.onlineRoomId = roomId;
-    S.human = myColor;
-    S.opponentProfile = opponentProf || { name: 'Rival', elo: 800, avatar: 'knight' };
-    S.rated = true;
-    S.settled = false;
-    S.eloInfo = null;
-    S.pos = Engine.Pos.start();
-    S.plies = [];
-    S.seen = new Map([[S.pos.key(), 1]]);
-    S.legal = S.pos.legalMoves();
-    S.last = null;
-    S.flipped = myColor === -1;
-    S.lastSyncedMoveCount = 0;
-
-    if (roomData && roomData.clock && roomData.clock.min) {
-      const cp = roomData.clock;
-      S.clockCfg = { base: cp.min * 60000, inc: (cp.inc || 0) * 1000, label: cp.label || '' };
-      S.clock = { time: { '1': S.clockCfg.base, '-1': S.clockCfg.base }, running: false, t0: 0 };
-    } else {
-      S.clockCfg = null;
-      S.clock = null;
-    }
-
-    clearSave();
-    showScreen('game');
-    render();
-
-    const roomRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', roomId);
-    S.onlineUnsub = onSnapshot(roomRef, (snap) => {
-      if (!snap.exists() || S.mode !== 'online' || S.onlineRoomId !== roomId) return;
-      const data = snap.data();
-
-      // Sincronizar nuevas jugadas del rival
-      if (Array.isArray(data.moves) && data.moves.length > S.lastSyncedMoveCount) {
-        for (let i = S.lastSyncedMoveCount; i < data.moves.length; i++) {
-          const m = data.moves[i];
-          if (S.legal.includes(m)) {
-            S.lastSyncedMoveCount = i + 1;
-            applyMove(m, true);
-          }
-        }
-        S.lastSyncedMoveCount = data.moves.length;
-      }
-
-      // Sincronizar fin de partida remoto (rendición o abandono del oponente)
-      if (data.over && !S.over) {
-        S.over = data.over;
-        if (S.clock) S.clock.running = false;
-        settle();
-        sfx.end();
-        render();
-        showOver(300);
-      }
-    });
-  }
-
-  async function pushOnlineMove() {
-    if (!fbDb || !S.onlineRoomId) return;
-    S.lastSyncedMoveCount = S.plies.length;
-    const roomRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', S.onlineRoomId);
-    try {
-      await updateDoc(roomRef, {
-        moves: S.plies.map((p) => p.m),
-        over: S.over || null
-      });
-    } catch (e) { /* ignore */ }
-  }
-
-  async function pushOnlineEnd(overObj) {
-    if (!fbDb || !S.onlineRoomId) return;
-    const roomRef = doc(fbDb, 'artifacts', fbAppId, 'public', 'data', 'rooms', S.onlineRoomId);
-    try {
-      await updateDoc(roomRef, {
-        over: overObj,
-        status: 'finished'
-      });
-    } catch (e) { /* ignore */ }
-  }
-
-  /* ---------- board interaction ---------- */
-  function canMove() {
-    return S.screen === 'game' && !S.over && !S.thinking && !S.promo && (S.mode === 'local' || S.pos.turn === S.human);
-  }
-  function select(sq) {
-    S.hint = null; S.selected = sq; S.targets = new Map();
-    for (let i = 0; i < S.legal.length; i++) {
-      const m = S.legal[i];
-      if ((m & 63) === sq) {
-        const to = (m >> 6) & 63;
-        if (!S.targets.has(to)) S.targets.set(to, []);
-        S.targets.get(to).push(m);
-      }
-    }
-    renderBoard(); renderStatus();
-  }
-  function deselect() {
-    if (S.selected < 0 && !S.targets.size) return;
-    S.selected = -1; S.targets = new Map(); renderBoard();
-  }
-  function attempt(to) {
-    const ms = S.targets.get(to);
-    if (!ms) return;
-    if (ms.length > 1) openPromo(ms); else applyMove(ms[0]);
-  }
-  function sqAt(e) {
-    const r = board.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    if (x < 0 || y < 0 || x >= r.width || y >= r.height) return -1;
-    const i = Math.floor(y / r.height * 8) * 8 + Math.floor(x / r.width * 8);
-    return S.flipped ? 63 - i : i;
-  }
-  let down = null, ghost = null;
-  function startGhost() {
-    const p = S.pos.b[down.sq], r = board.getBoundingClientRect(), cell = r.width / 8;
-    ghost = document.createElement('div');
-    ghost.className = 'ghost';
-    ghost.style.width = cell + 'px'; ghost.style.height = cell + 'px';
-    ghost.innerHTML = '<span class="pc ' + (p > 0 ? 'w' : 'b') + '" style="font-size:' + (r.width * 0.1) + 'px">' + glyph(Math.abs(p)) + '</span>';
-    document.body.appendChild(ghost);
-    const el = board.querySelector('.sq[data-sq="' + down.sq + '"] .pc');
-    if (el) el.classList.add('lift');
-  }
-  function moveGhost(e) {
-    if (!ghost) return;
-    const c = parseFloat(ghost.style.width);
-    const dy = e.pointerType === 'touch' ? c * 0.9 : c * 0.5;
-    ghost.style.transform = 'translate(' + (e.clientX - c / 2) + 'px,' + (e.clientY - dy) + 'px) scale(1.1)';
-  }
-  function removeGhost() { if (ghost) { ghost.remove(); ghost = null; } }
-
-  board.addEventListener('pointerdown', (e) => {
-    if (e.button > 0 || !canMove()) return;
-    const sq = sqAt(e);
-    if (sq < 0) return;
-    const p = S.pos.b[sq];
-    if (S.selected >= 0 && S.targets.has(sq)) { attempt(sq); down = null; return; }
-    if (p !== 0 && p * S.pos.turn > 0) {
-      const was = S.selected === sq;
-      if (!was) select(sq);
-      down = { sq, x: e.clientX, y: e.clientY, drag: false, was, id: e.pointerId };
-      try { board.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
-    } else { deselect(); down = null; }
-  });
-  board.addEventListener('pointermove', (e) => {
-    if (!down || e.pointerId !== down.id) return;
-    if (!down.drag) {
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) return;
-      down.drag = true; startGhost();
-    }
-    moveGhost(e);
-  });
-  function endPointer(e, cancelled) {
-    if (!down || e.pointerId !== down.id) return;
-    const d = down; down = null;
-    try { board.releasePointerCapture(e.pointerId); } catch (x) { /* ignore */ }
-    if (d.drag) {
-      removeGhost();
-      const to = sqAt(e);
-      renderBoard();
-      if (!cancelled && to >= 0 && to !== d.sq && S.targets.has(to)) attempt(to);
-    } else if (d.was && !cancelled) deselect();
-  }
-  board.addEventListener('pointerup', (e) => endPointer(e, false));
-  board.addEventListener('pointercancel', (e) => endPointer(e, true));
-  board.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  /* ---------- promotion ---------- */
-  function openPromo(ms) {
-    S.promo = { moves: ms };
-    const color = S.pos.turn;
-    $('promoGrid').innerHTML = [5, 4, 3, 2].map((t) => '<button type="button" class="pp" data-t="' + t + '" aria-label="' + PN[t] + '"><span class="pc ' + (color > 0 ? 'w' : 'b') + '">' + glyph(t) + '</span><span>' + PN[t] + '</span></button>').join('');
-    $('promo').hidden = false;
-    $('promoGrid').firstChild.focus();
-  }
-  function cancelPromo() { S.promo = null; $('promo').hidden = true; deselect(); }
-  $('promoGrid').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b || !S.promo) return;
-    const t = +b.dataset.t, ms = S.promo.moves;
-    let m = null;
-    for (let i = 0; i < ms.length; i++) if (((ms[i] >> 12) & 7) === t) m = ms[i];
-    S.promo = null; $('promo').hidden = true;
-    if (m !== null) applyMove(m);
-  });
-  $('btnPromoCancel').addEventListener('click', cancelPromo);
-
-  /* ---------- menu rendering & controls ---------- */
-  function refreshMenu() {
-    const d = readSave(), b = $('btnContinue');
-    b.hidden = !d || cfg.mode === 'online';
-    if (d) { const n = Math.ceil(d.moves.length / 2); b.textContent = 'Continuar partida · ' + n + (n === 1 ? ' jugada' : ' jugadas'); }
-  }
-
-  function renderLevelSelector() {
-    const curElo = cfg.elo;
-    const unlocked = isLevelUnlocked(curElo);
-    const idx = BOT_LEVELS.indexOf(curElo);
-    const wins = getLevelWins(curElo);
-    const rewards = getBotEloRewards(curElo);
-
-    $('eloOut').innerHTML = (unlocked ? '' : '🔒 ') + curElo;
-    $('eloName').textContent = eloName(curElo) + (curElo <= 1000 ? ' · Pista disponible' : ' · Sin pista');
-    $('eloMinus').disabled = idx <= 0;
-    $('eloPlus').disabled = idx >= BOT_LEVELS.length - 1;
-
-    // Barra de progreso de desbloqueo y recompensa ELO
-    const bar = $('unlockBar');
-    if (!unlocked) {
-      const prevElo = BOT_LEVELS[idx - 1];
-      const prevWins = getLevelWins(prevElo);
-      bar.innerHTML = `
-        <div class="unlock-badges">
-          <span class="ubadge lock">🔒 Bloqueado</span>
-          <span>Gana en <b>Bot ${prevElo}</b> con Blancas (${prevWins.w ? '✓' : '✗'}) y Negras (${prevWins.b ? '✓' : '✗'})</span>
-        </div>`;
-    } else {
-      const nextLabel = idx < BOT_LEVELS.length - 1 ? `Para desbloquear ${BOT_LEVELS[idx + 1]}:` : 'Nivel máximo:';
-      bar.innerHTML = `
-        <div class="unlock-badges">
-          <span style="font-weight:600;color:var(--muted)">${nextLabel}</span>
-          <span class="ubadge ${wins.w ? 'done' : ''}">♔ Blancas ${wins.w ? '✓' : '✗'}</span>
-          <span class="ubadge ${wins.b ? 'done' : ''}">♚ Negras ${wins.b ? '✓' : '✗'}</span>
-        </div>
-        <div class="elo-stakes">
-          <span class="stake-win">Victoria: +${rewards.win} ELO</span>
-          <span class="stake-loss">Derrota/Salir: ${rewards.loss} ELO</span>
-        </div>`;
-    }
-
-    // Rejilla de los 16 niveles exactos
-    $('levelGrid').innerHTML = BOT_LEVELS.map((lvl) => {
-      const u = isLevelUnlocked(lvl);
-      const wObj = getLevelWins(lvl);
-      const mastered = wObj.w && wObj.b;
-      const sel = lvl === curElo;
-      const subText = !u ? '🔒 Bloq.' : (mastered ? '✓ Completo' : `${wObj.w ? '♔✓' : '♔·'} ${wObj.b ? '♚✓' : '♚·'}`);
-      return `<button type="button" class="lvl-btn ${!u ? 'locked' : ''} ${mastered ? 'mastered' : ''}" data-lvl="${lvl}" aria-pressed="${sel}">
-        <span>${lvl}</span>
-        <span class="lvl-sub">${subText}</span>
-      </button>`;
-    }).join('');
-
-    $('levelNote').textContent = eloNote(curElo);
-
-    const startBtn = $('btnStart');
-    if (cfg.mode === 'ai') {
-      startBtn.disabled = !unlocked;
-      startBtn.textContent = unlocked ? `Jugar contra Bot ${curElo}` : `Nivel ${curElo} bloqueado`;
-    } else {
-      startBtn.disabled = false;
-      startBtn.textContent = 'Empezar partida';
-    }
-  }
-
-  function syncMenu() {
-    document.querySelectorAll('.seg[data-key]').forEach((seg) => {
-      const v = String(cfg[seg.dataset.key]);
-      seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === v)));
-    });
-    const isAi = cfg.mode === 'ai';
-    const isLocal = cfg.mode === 'local';
-    const isOnline = cfg.mode === 'online';
-
-    $('grpLevel').hidden = !isAi;
-    $('grpOnline').hidden = !isOnline;
-    $('grpColor').hidden = isLocal;
-    $('grpFlip').hidden = !isLocal;
-    $('menuStartActions').hidden = isOnline;
-
-    if (isAi) {
-      renderLevelSelector();
-      $('rateNote').hidden = false;
-      $('rateNote').textContent = 'Modo Bot: gana con Blancas y Negras para desbloquear el siguiente nivel. Salir en mitad de partida penaliza ELO.';
-    } else if (isLocal) {
-      $('btnStart').disabled = false;
-      $('btnStart').textContent = 'Empezar partida (2 jugadores)';
-      $('rateNote').hidden = false;
-      $('rateNote').textContent = 'Modo Dos jugadores: partida local en el mismo dispositivo. No se gana ni se pierde ELO.';
-    } else {
-      $('rateNote').hidden = false;
-      $('rateNote').textContent = 'Modo Online: crea una sala privada, únete con código o busca un rival automáticamente.';
-    }
-
-    const timed = cfg.cat !== 'none';
-    $('segPreset').hidden = !timed;
-    if (timed) {
-      const list = CLOCKS[cfg.cat], pr = list[cfg.preset];
-      $('segPreset').querySelectorAll('button').forEach((b, i) => { b.textContent = list[i].label; });
-      $('clockNote').textContent = pr.min + (pr.min === 1 ? ' minuto' : ' minutos') + ' por jugador' +
-        (pr.inc ? '. Incremento de +' + pr.inc + ' s por jugada.' : '.');
-    } else $('clockNote').textContent = 'Partida sin límite de tiempo.';
-
-    $('chkFlip').checked = cfg.autoFlip;
-    $('chkSound').checked = cfg.sound;
-    $('chkMusic').checked = cfg.music;
-    $('musicOpts').hidden = !cfg.music;
-    $('musicVol').value = cfg.vol;
-    $('musicNote').textContent = (M.on && M.tr ? 'Sonando: ' + M.tr.name + '. ' : (cfg.music ? 'La música empieza con tu primer toque. ' : '')) + 'Versiones sintetizadas.';
-  }
-
-  document.querySelectorAll('.seg[data-key]').forEach((seg) => {
-    seg.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      const key = seg.dataset.key, v = b.dataset.v;
-      if (key === 'mode' && v !== 'online') cleanupLobbyListeners();
-      cfg[key] = key === 'preset' ? +v : v;
-      saveCfg(); syncMenu(); refreshMenu();
-      if (key === 'track' && M.on) { stopMusic(); startMusic(); }
-    });
-  });
-
-  function setBotLevel(v) {
-    cfg.elo = normalizeBotElo(v);
-    saveCfg();
-    syncMenu();
-  }
-  $('eloMinus').addEventListener('click', () => {
-    const idx = BOT_LEVELS.indexOf(cfg.elo);
-    if (idx > 0) setBotLevel(BOT_LEVELS[idx - 1]);
-  });
-  $('eloPlus').addEventListener('click', () => {
-    const idx = BOT_LEVELS.indexOf(cfg.elo);
-    if (idx < BOT_LEVELS.length - 1) setBotLevel(BOT_LEVELS[idx + 1]);
-  });
-  $('levelGrid').addEventListener('click', (e) => {
-    const b = e.target.closest('.lvl-btn');
-    if (b) setBotLevel(+b.dataset.lvl);
-  });
-
-  $('chkFlip').addEventListener('change', function () { cfg.autoFlip = this.checked; saveCfg(); });
-  $('chkMusic').addEventListener('change', function () { setMusic(this.checked); });
-  $('musicVol').addEventListener('input', function () {
-    cfg.vol = Math.max(0, Math.min(100, +this.value || 0)); saveCfg();
-    if (M.gain) M.gain.gain.setTargetAtTime(musicLevel(), actx.currentTime, 0.05);
-  });
-  $('chkSound').addEventListener('change', function () { cfg.sound = this.checked; saveCfg(); if (cfg.sound) sfx.move(); });
-  $('btnStart').addEventListener('click', () => startGame());
-  $('btnContinue').addEventListener('click', continueGame);
-
-  /* ---------- game controls ---------- */
-  $('btnUndo').addEventListener('click', undo);
-  $('btnHint').addEventListener('click', hint);
-  $('btnFlip').addEventListener('click', () => { S.flipped = !S.flipped; renderBoard(); renderBars(); });
-  $('btnSound').addEventListener('click', () => { cfg.sound = !cfg.sound; saveCfg(); syncMenu(); renderTools(); if (cfg.sound) sfx.move(); });
-  $('btnMusic').addEventListener('click', () => setMusic(!cfg.music));
-  $('btnResign').addEventListener('click', resign);
-  $('btnMenu').addEventListener('click', toMenu);
-  $('btnOverRematch').addEventListener('click', () => startGame());
-  $('btnOverView').addEventListener('click', () => { $('over').hidden = true; });
-  $('btnOverMenu').addEventListener('click', executeExitToMenu);
-  $('over').addEventListener('click', function (e) { if (e.target === this) this.hidden = true; });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (S.screen === 'profile') showScreen('menu');
-    else if (!$('leaveModal').hidden) $('leaveModal').hidden = true;
-    else if (!$('promo').hidden) cancelPromo();
-    else if (!$('over').hidden) $('over').hidden = true;
-  });
-
-  /* ---------- init ---------- */
-  $('miniBoard').innerHTML = boardHTML(Engine.Pos.start(), false, null);
-  syncMenu(); refreshMenu(); renderChip(); renderSync();
-  setInterval(tick, 100);
-  initFirebase();
-})();
-</script>
-</body>
-</html>
+      if (S.
